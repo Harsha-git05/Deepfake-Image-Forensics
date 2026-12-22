@@ -1,0 +1,209 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Deepfake Image Forensics</title>
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #f2f4f8;
+            padding: 30px;
+            text-align: center;
+        }
+
+        .container {
+            max-width: 900px;
+            margin: auto;
+            background: white;
+            padding: 25px;
+            border-radius: 12px;
+        }
+
+        button {
+            background: #155eef;
+            color: white;
+            border: none;
+            padding: 12px 25px;
+            cursor: pointer;
+            border-radius: 6px;
+        }
+
+        .results {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 20px;
+            margin-top: 25px;
+        }
+
+        .results img {
+            width: 100%;
+            border-radius: 8px;
+        }
+
+        .result-card {
+            padding: 10px;
+            background: #f5f6fa;
+            border-radius: 8px;
+            overflow-wrap: anywhere;
+        }
+
+        #status {
+            margin: 20px;
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="container">
+
+    <h1>Deepfake Image Forensics</h1>
+
+    <p>Upload one image for AI and manipulation detection.</p>
+
+    <input
+        type="file"
+        id="imageInput"
+        accept="image/jpeg,image/png,image/webp"
+    >
+
+    <p id="fileInfo"></p>
+
+    <button onclick="analyzeImage()">Analyze Image</button>
+
+    <p id="status"></p>
+
+    <div id="output"></div>
+
+</div>
+
+<script>
+
+const input = document.getElementById("imageInput");
+
+input.addEventListener("change", () => {
+
+    const file = input.files[0];
+
+    if (!file) return;
+
+    if (file.size > 20 * 1024 * 1024) {
+        alert("Maximum file size is 20 MB.");
+        input.value = "";
+        return;
+    }
+
+    document.getElementById("fileInfo").textContent =
+        "Selected: " + file.name +
+        " (" + (file.size / 1024 / 1024).toFixed(2) + " MB)";
+});
+
+
+async function analyzeImage() {
+
+    const file = input.files[0];
+
+    if (!file) {
+        alert("Please select one image.");
+        return;
+    }
+
+    const status = document.getElementById("status");
+    const output = document.getElementById("output");
+
+    status.textContent = "Analyzing image. Please wait...";
+    output.innerHTML = "";
+
+    const formData = new FormData();
+    formData.append("file", file);
+
+    try {
+
+        const response = await fetch(
+            "http://127.0.0.1:8000/analyze",
+            {
+                method: "POST",
+                body: formData
+            }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.detail || "Analysis failed");
+        }
+
+        const ai = data.ai_detection;
+        const manipulation = data.manipulation_detection;
+
+        status.textContent = "Analysis completed.";
+
+        const card = (heading, value) => `
+            <div class="result-card">
+                <h3>${heading}</h3>
+                <p>${value ?? "Unavailable"}</p>
+            </div>
+        `;
+
+        output.innerHTML = `
+            <h2>Detection Results</h2>
+
+            ${card("AI verdict", ai.verdict)}
+            ${card("AI probability", ai.ai_probability == null
+                ? "Unavailable"
+                : ai.ai_probability + "%")}
+            ${card("Real probability", ai.real_probability == null
+                ? "Unavailable"
+                : ai.real_probability + "%")}
+            ${card("Manipulation", manipulation.status)}
+            ${card("Suspicious area",
+                manipulation.suspicious_area_percent + "%")}
+            ${card("Reconstruction", data.reconstruction.status)}
+
+            <div class="results">
+
+                <div class="result-card">
+                    <h3>Original Image</h3>
+                    <img src="${data.images.original}">
+                </div>
+
+                <div class="result-card">
+                    <h3>Suspicious Region Heatmap</h3>
+                    ${
+                        data.images.heatmap
+                        ? `<img src="${data.images.heatmap}">`
+                        : "<p>Heatmap unavailable</p>"
+                    }
+                </div>
+
+                <div class="result-card">
+                    <h3>AI Reconstruction</h3>
+                    ${
+                        data.images.reconstructed
+                        ? `<img src="${data.images.reconstructed}">`
+                        : "<p>Reconstruction unavailable</p>"
+                    }
+                </div>
+
+            </div>
+
+            <h3>SHA-256</h3>
+            <p>${data.sha256}</p>
+
+            <a href="http://127.0.0.1:8000/report/${data.analysis_id}"
+               target="_blank">
+                Download Forensic PDF Report
+            </a>
+        `;
+
+    } catch (error) {
+        status.textContent = "Error: " + error.message;
+    }
+}
+
+</script>
+
+</body>
+</html>
